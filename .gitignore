@@ -1,0 +1,55 @@
+# Secrets and local config (real values never go to Git; see .env.example)
+.env
+.env.*
+!.env.example
+client/.env
+*.pem
+*.key
+*.jks
+*.keystore
+key.properties
+
+# Python (server/)
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Flutter / Dart (client/ has its own .gitignore too)
+.dart_tool/
+.flutter-plugins-dependencies
+build/
+client/android/local.properties
+
+# Local databases
+*.sqlite
+*.sqlite3
+*.db
+
+# Large local archives
+*.zip
+
+# Logs and OS/editor junk
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# --- publish rules ---
+DEPLOYMENT_PLAN.md
+docs/images/DO_WSTAWIENIA.md
+**/ephemeral/
+**/GeneratedPluginRegistrant.*
+client/ios/Flutter/Generated.xcconfig
+client/ios/Flutter/flutter_export_environment.sh
+client/android/.gradle/
+.flutter-plugins
+.pub-cache/
+coverage/
+PLAN.md
