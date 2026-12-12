@@ -55,3 +55,77 @@ def health(db=Depends(get_db)):
     return {"status": "ok", "db": True, "db_epoch": db.get(ServerMeta, "db_epoch").value}
 
 
+@app.get("/tasks", response_model=list[TaskOut])
+def list_tasks(include_deleted: bool = False, db=Depends(get_db)):
+    """Zwraca zadania posortowane po seq; tombstony tylko z include_deleted."""
+    q = select(Task).order_by(Task.seq)
+    if not include_deleted:
+        q = q.where(Task.is_deleted.is_(False))
+    return db.scalars(q).all()
+
+
+@app.get("/tasks/{id}", response_model=TaskOut)
+def get_task(id: uuid.UUID, db=Depends(get_db)):
+    """Zwraca zadanie o danym id; 404, gdy nie istnieje."""
+    t = db.get(Task, id)
+    if t is None:
+        raise HTTPException(404, "not_found")
+    return t
+
+
+def _conflict(row, out=TaskOut, key="server_task"):
+    """Buduje odpowiedź 409 version_conflict z aktualnym stanem serwera.
+
+    Args:
+        row: wiersz ORM ze stanu serwera.
+        out: schemat Pydantic do serializacji wiersza.
+        key: nazwa pola w JSON, w którym trafia wiersz.
+
+    Returns:
+        JSONResponse: odpowiedź ze statusem 409.
+    """
+    return JSONResponse({"detail": "version_conflict", key: out.model_validate(row).model_dump(mode="json")},
+                        status_code=409)
+
+
+@app.post("/tasks", response_model=TaskOut, status_code=201)
+def create_task(ch: TaskChange, db=Depends(get_db)):
+    """Tworzy zadanie; 409 already_exists, gdy id jest zajęte."""
+    lock(db)
+    if db.get(Task, ch.id):
+        raise HTTPException(409, "already_exists")
+    t, _, _ = apply_change(db, Task, ch, TASK_FIELDS)
+    db.commit()
+    return t
+
+
+@app.put("/tasks/{id}", response_model=TaskOut)
+def put_task(id: uuid.UUID, ch: TaskChange, db=Depends(get_db)):
+    """Aktualizuje zadanie; 404 gdy brak, 409 version_conflict przy innej base_version."""
+    lock(db)
+    t = db.get(Task, id)
+    if t is None:
+        raise HTTPException(404, "not_found")
+    if ch.base_version != t.version:
+        return _conflict(t)
+    t, _, _ = apply_change(db, Task, ch.model_copy(update={"id": id}), TASK_FIELDS)
+    db.commit()
+    return t
+
+
+@app.delete("/tasks/{id}", response_model=TaskOut)
+def delete_task(id: uuid.UUID, base_version: int, db=Depends(get_db)):
+    """Oznacza zadanie jako usunięte (tombstone); 404 gdy brak, 409 przy innej base_version."""
+    lock(db)
+    t = db.get(Task, id)
+    if t is None:
+        raise HTTPException(404, "not_found")
+    if base_version != t.version:
+        return _conflict(t)
+    ch = TaskChange.model_validate(t, from_attributes=True).model_copy(
+        update={"updated_at": datetime.now(timezone.utc), "is_deleted": True, "base_version": base_version})
+    t, _, _ = apply_change(db, Task, ch, TASK_FIELDS)
+    db.commit()
+    return t
+
+
