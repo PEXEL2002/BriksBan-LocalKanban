@@ -129,3 +129,98 @@ def delete_task(id: uuid.UUID, base_version: int, db=Depends(get_db)):
     return t
 
 
+@app.get("/categories", response_model=list[CategoryOut])
+def list_categories(include_deleted: bool = False, db=Depends(get_db)):
+    """Zwraca kategorie posortowane po seq; tombstony tylko z include_deleted."""
+    q = select(Category).order_by(Category.seq)
+    if not include_deleted:
+        q = q.where(Category.is_deleted.is_(False))
+    return db.scalars(q).all()
+
+
+@app.get("/categories/{id}", response_model=CategoryOut)
+def get_category(id: uuid.UUID, db=Depends(get_db)):
+    """Zwraca kategorię o danym id; 404, gdy nie istnieje."""
+    c = db.get(Category, id)
+    if c is None:
+        raise HTTPException(404, "not_found")
+    return c
+
+
+@app.post("/categories", response_model=CategoryOut, status_code=201)
+def create_category(ch: CategoryChange, db=Depends(get_db)):
+    """Tworzy kategorię; 409 already_exists, gdy id jest zajęte."""
+    lock(db)
+    if db.get(Category, ch.id):
+        raise HTTPException(409, "already_exists")
+    c, _, _ = apply_change(db, Category, ch, CATEGORY_FIELDS)
+    db.commit()
+    return c
+
+
+@app.put("/categories/{id}", response_model=CategoryOut)
+def put_category(id: uuid.UUID, ch: CategoryChange, db=Depends(get_db)):
+    """Aktualizuje kategorię; 404 gdy brak, 409 version_conflict przy innej base_version."""
+    lock(db)
+    c = db.get(Category, id)
+    if c is None:
+        raise HTTPException(404, "not_found")
+    if ch.base_version != c.version:
+        return _conflict(c, CategoryOut, "server_category")
+    c, _, _ = apply_change(db, Category, ch.model_copy(update={"id": id}), CATEGORY_FIELDS)
+    db.commit()
+    return c
+
+
+@app.delete("/categories/{id}", response_model=CategoryOut)
+def delete_category(id: uuid.UUID, base_version: int, db=Depends(get_db)):
+    """Usuwa kategorię (tombstone) i zeruje category_id jej zadań; 404 gdy brak, 409 przy innej base_version."""
+    lock(db)
+    c = db.get(Category, id)
+    if c is None:
+        raise HTTPException(404, "not_found")
+    if base_version != c.version:
+        return _conflict(c, CategoryOut, "server_category")
+    now = datetime.now(timezone.utc)
+    ch = CategoryChange.model_validate(c, from_attributes=True).model_copy(
+        update={"updated_at": now, "is_deleted": True, "base_version": base_version})
+    c, _, _ = apply_change(db, Category, ch, CATEGORY_FIELDS)
+    for t in db.scalars(select(Task).where(Task.category_id == id)):
+        t.category_id, t.updated_at, t.version = None, now, t.version + 1
+        t.seq = db.scalar(select(task_seq.next_value()))
+    db.commit()
+    return c
+
+
+@app.post("/sync", response_model=SyncResponse)
+def sync(req: SyncRequest, db=Depends(get_db)):
+    """Synchronizacja: stosuje zmiany klienta i zwraca zmiany serwera od kursora.
+
+    Pełny resync (full_resync) następuje przy innym db_epoch, since > 0 bez db_epoch albo since powyżej
+    maksymalnego seq; wtedy since liczy się jako 0.
+    """
+    lock(db)
+    epoch = db.get(ServerMeta, "db_epoch").value
+    max_seq = max(db.scalar(select(func.max(m.seq))) or 0 for m in (Category, Task))  # liczone przed zastosowaniem zmian klienta
+    full = (req.db_epoch is not None and req.db_epoch != epoch) or (req.db_epoch is None and req.since > 0) \
+        or req.since > max_seq
+    since = 0 if full else req.since
+    out = {}
+    for pre, model, fields, items, schema, key, conf in (
+            ("category_", Category, CATEGORY_FIELDS, req.category_changes, CategoryOut, "server_category", CategoryConflict),
+            ("", Task, TASK_FIELDS, req.changes, TaskOut, "server_task", Conflict)):  # najpierw kategorie: klucz obcy zadań
+        applied, conflicts = [], []
+        for ch in items:
+            row, ok, res = apply_change(db, model, ch, fields)
+            if ok:
+                applied.append(Applied(id=row.id, version=row.version))
+            if res:
+                conflicts.append(conf(id=row.id, resolution=res, **{key: schema.model_validate(row)}))
+        db.flush()
+        out[pre + "applied"], out[pre + "conflicts"] = applied, conflicts
+        out[pre + "changes"] = [schema.model_validate(r) for r in
+                                db.scalars(select(model).where(model.seq > since).order_by(model.seq))]
+    out["cursor"] = max(db.scalar(select(func.max(m.seq))) or 0 for m in (Category, Task))
+    out["db_epoch"], out["full_resync"] = epoch, full
+    db.commit()
+    return SyncResponse(**out)
