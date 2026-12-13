@@ -11,6 +11,6 @@ Future<void> main() async {
   final serverUrl = await loadApiBaseUrl();
   final db = AppDatabase.open();
   final repo = TaskRepository(db);
-  final sync = SyncService(db, repo, serverUrl: serverUrl);
+  final sync = SyncService(db, repo, serverUrl: serverUrl)..start();
   runApp(BriksBanApp(repo: repo, sync: sync));
 }
