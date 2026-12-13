@@ -43,7 +43,12 @@ class TaskRepository {
   Stream<int> watchPendingCount() => _watch(() => 0);
 
   static int compareTasks(Task a, Task b) {
-    
+    final x = a.dueDate, y = b.dueDate;
+    if ((x == null) != (y == null)) return x == null ? 1 : -1;
+    if (x != null && y != null) {
+      final d = x.compareTo(y); if (d != 0) return d;
+    }
+    final p = a.priority.index.compareTo(b.priority.index); if (p != 0) return p;
     final t = a.title.toLowerCase().compareTo(b.title.toLowerCase());
     return t != 0 ? t : a.id.compareTo(b.id);
   }
