@@ -54,11 +54,11 @@ class TaskRepository {
   }
   static String _title(String text) {
     final value = text.trim();
-    
+    if (value.isEmpty || value.length > 200) throw ValidationException('Tytuł musi mieć od 1 do 200 znaków');
     return value;
   }
   static int? _progress(int? value, TaskStatus status) {
-    
+    if (value != null && (value < 0 || value > 100)) throw ValidationException('Postęp musi być w zakresie 0–100');
     return status == TaskStatus.done && value != null ? 100 : value;
   }
   static DateTime? _dateOnly(DateTime? d) =>
@@ -79,7 +79,7 @@ class TaskRepository {
     (t.title, t.description, t.status, t.priority, t.dueDate, t.categoryId, t.progress);
   Future<void> updateTask(Task task, {Task? base}) async {
     final current = _tasks[task.id];
-    
+    if (base != null && (current == null || current.isDeleted || _content(current) != _content(base))) throw TaskConflict(current);
     if (current == null) return;
     _tasks[task.id] = task.copyWith(title: _title(task.title),
       dueDate: Value(_dateOnly(task.dueDate)), progress: Value(_progress(task.progress, task.status)),
@@ -94,7 +94,7 @@ class TaskRepository {
   Future<void> setProgress(String id, int? progress) async {
     final t = _tasks[id];
     if (t == null) return;
-    
+    if (t.status == TaskStatus.done && progress != null && progress < 100) throw StateError('Zadanie w Done ma postęp 100%');
     await updateTask(t.copyWith(progress: Value(_progress(progress, t.status))));
   }
   Future<void> deleteTask(String id) async {
@@ -105,11 +105,11 @@ class TaskRepository {
   
   static String _name(String text) {
     final value = text.trim();
-    
+    if (value.isEmpty || value.length > 40) throw ValidationException('Nazwa kategorii musi mieć od 1 do 40 znaków');
     return value;
   }
   static String? _color(String? value) {
-    
+    if (value != null && !RegExp(r'^#[0-9A-Fa-f]{6}$').hasMatch(value)) throw ValidationException('Kolor musi mieć postać #RRGGBB');
     return value;
   }
   Future<String> createCategory({required String name, required CategoryIcon icon, String? color}) async {
@@ -121,7 +121,8 @@ class TaskRepository {
   }
   Future<void> updateCategory(Category category, {Category? base}) async {
     final current = _categories[category.id];
-    
+    Object content(Category c) => (c.name, c.icon, c.color);
+    if (base != null && (current == null || current.isDeleted || content(current) != content(base))) throw CategoryConflict(current);
     if (current == null) return;
     _categories[category.id] = category.copyWith(name: _name(category.name),
       color: Value(_color(category.color)), updatedAt: DateTime.now().toUtc(),
