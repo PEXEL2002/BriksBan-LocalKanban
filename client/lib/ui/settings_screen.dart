@@ -5,6 +5,7 @@ import 'package:briksban/ui/theme.dart';
 import 'package:briksban/ui/widgets/category_dialog.dart';
 import 'package:briksban/ui/widgets/category_tag.dart';
 import 'package:briksban/ui/widgets/screen_header.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Ustawienia: zarządzanie kategoriami i stan synchronizacji z serwerem.
@@ -19,6 +20,21 @@ class SettingsScreen extends StatefulWidget {
 
 /// Stan Ustawień: wynik ostatniego sprawdzenia połączenia.
 class _SettingsScreenState extends State<SettingsScreen> {
+  String? _result;
+
+  /// Sprawdza połączenie z serwerem i pokazuje czas odpowiedzi albo błąd.
+  Future<void> _test() async {
+    setState(() => _result = 'Sprawdzanie…');
+    try {
+      final d = await widget.sync.testConnection();
+      if (mounted) {
+        setState(() => _result = 'Serwer odpowiada (${d.inMilliseconds} ms)');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _result = 'Brak odpowiedzi: $e');
+    }
+  }
+
   /// Polska odmiana „N zadań zostanie” do komunikatu o usuwaniu kategorii.
   static String _tasksText(int n) => n == 1
       ? '1 zadanie zostanie'
@@ -53,9 +69,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (yes == true) await widget.repo.deleteCategory(c.id);
   }
 
+  /// Polska nazwa fazy synchronizacji.
+  static String _phase(SyncPhase p) => switch (p) {
+    SyncPhase.idle => 'Bezczynna',
+    SyncPhase.syncing => 'Trwa synchronizacja',
+    SyncPhase.ok => 'Zsynchronizowano',
+    SyncPhase.offline => 'Offline',
+    SyncPhase.error => 'Błąd',
+  };
+
   @override
   Widget build(BuildContext context) {
     final th = Theme.of(context);
+    Widget row(String k, String v) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(text: '$k: ', style: mono),
+            TextSpan(text: v),
+          ],
+        ),
+      ),
+    );
     Widget tile(List<Widget> children) => Container(
       decoration: bento(),
       padding: const EdgeInsets.all(16),
@@ -123,8 +159,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
     ]);
-    const syncTile = Padding(padding: EdgeInsets.all(16), child: Text(
-      'Tryb lokalny: dane są zapisywane lokalnie na urządzeniu. Synchronizacja pojawi się w następnym etapie.'));
+    final syncTile = tile([
+      Text('Synchronizacja', style: th.textTheme.titleMedium),
+      const SizedBox(height: 12),
+      ValueListenableBuilder<SyncStatus>(
+        valueListenable: widget.sync.status,
+        builder: (context, s, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            row('Faza', _phase(s.phase)),
+            row(
+              'Ostatnia synchronizacja',
+              s.lastSyncAt == null
+                  ? 'jeszcze nie było'
+                  : DateFormat('d.MM.yyyy HH:mm:ss')
+                        .format(s.lastSyncAt!.toLocal()),
+            ),
+            StreamBuilder<int>(
+              stream: widget.repo.watchPendingCount(),
+              initialData: 0,
+              builder: (_, p) => row('Oczekujące zmiany', '${p.data ?? 0}'),
+            ),
+            row('Konflikty w ostatniej synchronizacji', '${s.lastConflicts}'),
+            if (s.message != null) row('Komunikat', s.message!),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: s.phase == SyncPhase.syncing
+                      ? null
+                      : widget.sync.syncNow,
+                  icon: const Icon(Icons.sync, size: 18),
+                  label: const Text('Synchronizuj teraz'),
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 36)),
+                ),
+                OutlinedButton(
+                  onPressed: _test,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                  ),
+                  child: const Text('Sprawdź połączenie'),
+                ),
+              ],
+            ),
+            if (_result != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Semantics(liveRegion: true, child: Text(_result!)),
+              ),
+          ],
+        ),
+      ),
+    ]);
     return Scaffold(
       body: Column(
         children: [

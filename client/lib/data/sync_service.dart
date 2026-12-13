@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'api_client.dart';
 
 enum SyncPhase { idle, syncing, ok, offline, error }
 class SyncStatus {
@@ -16,13 +17,15 @@ class SyncResult {
 
 /// Local UI adapter; deliberately performs no HTTP requests and starts no timers.
 class SyncService {
-  SyncService();
+  SyncService(Object database, Object repository, {this.serverUrl = defaultServerUrl});
+  static const defaultServerUrl = 'http://localhost:8000';
+  final String serverUrl;
+  final _api = ApiClient();
   final _status = ValueNotifier(const SyncStatus(phase: SyncPhase.offline,
     message: 'Dane zapisane na urządzeniu. Synchronizacja nie jest jeszcze dostępna.'));
   ValueListenable<SyncStatus> get status => _status;
   Future<SyncResult> syncNow() async => const SyncResult();
-  Future<Duration> testConnection() => Future.error(
-    StateError('Synchronizacja nie jest jeszcze dostępna'));
+  Future<Duration> testConnection() => _api.health(serverUrl);
   void start() {}
-  void dispose() => _status.dispose();
+  void dispose() { _api.close(); _status.dispose(); }
 }
