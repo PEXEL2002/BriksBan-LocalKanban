@@ -70,5 +70,32 @@ class TaskRepository {
     return id;
   }
   
+  static Object _content(Task t) =>
+    (t.title, t.description, t.status, t.priority, t.dueDate, t.categoryId, t.progress);
+  Future<void> updateTask(Task task, {Task? base}) async {
+    final current = _tasks[task.id];
+    
+    if (current == null) return;
+    _tasks[task.id] = task.copyWith(title: _title(task.title),
+      dueDate: Value(_dateOnly(task.dueDate)), progress: Value(_progress(task.progress, task.status)),
+      updatedAt: DateTime.now().toUtc(), localRevision: current.localRevision + 1);
+    _emit();
+  }
+  Future<void> moveTask(String id, TaskStatus status, {int? progress}) async {
+    final t = _tasks[id];
+    if (t != null) await updateTask(t.copyWith(status: status,
+      progress: Value(_progress(progress ?? t.progress, status))));
+  }
+  Future<void> setProgress(String id, int? progress) async {
+    final t = _tasks[id];
+    if (t == null) return;
+    
+    await updateTask(t.copyWith(progress: Value(_progress(progress, t.status))));
+  }
+  Future<void> deleteTask(String id) async {
+    final t = _tasks[id];
+    if (t != null) await updateTask(t.copyWith(isDeleted: true));
+  }
+
   
 }
