@@ -103,4 +103,43 @@ class TaskRepository {
   }
 
   
+  static String _name(String text) {
+    final value = text.trim();
+    
+    return value;
+  }
+  static String? _color(String? value) {
+    
+    return value;
+  }
+  Future<String> createCategory({required String name, required CategoryIcon icon, String? color}) async {
+    final id = const Uuid().v4();
+    _categories[id] = Category(id: id, name: _name(name), icon: icon,
+      color: _color(color), updatedAt: DateTime.now().toUtc());
+    _emit();
+    return id;
+  }
+  Future<void> updateCategory(Category category, {Category? base}) async {
+    final current = _categories[category.id];
+    
+    if (current == null) return;
+    _categories[category.id] = category.copyWith(name: _name(category.name),
+      color: Value(_color(category.color)), updatedAt: DateTime.now().toUtc(),
+      localRevision: current.localRevision + 1);
+    _emit();
+  }
+  Future<int> countTasksInCategory(String id) async => _tasks.values
+    .where((t) => !t.isDeleted && t.categoryId == id).length;
+  Future<void> deleteCategory(String id) async {
+    final category = _categories[id];
+    if (category == null) return;
+    for (final t in _tasks.values.toList()) {
+      if (t.categoryId == id) {
+        _tasks[t.id] = t.copyWith(categoryId: const Value(null));
+      }
+    }
+    _categories[id] = category.copyWith(isDeleted: true);
+    _emit();
+  }
+
 }
