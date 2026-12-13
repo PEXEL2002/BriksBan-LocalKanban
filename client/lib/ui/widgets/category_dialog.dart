@@ -1,6 +1,7 @@
 import 'package:briksban/data/database.dart';
 import 'package:briksban/data/task_repository.dart';
 import 'package:briksban/ui/theme.dart';
+import 'package:drift/drift.dart' as drift show Value;
 import 'package:material_ui/material_ui.dart';
 
 /// Otwiera dialog dodawania (gdy [c] jest `null`) lub edycji kategorii i zapisuje wynik w [repo].
@@ -23,7 +24,7 @@ Future<void> showCategoryDialog(
   Future<void> write(Category? base) => c == null
       ? repo.createCategory(name: r.name, icon: r.icon, color: r.color)
       : repo.updateCategory(
-          c.copyWith(name: r.name, icon: r.icon, color: Value(r.color)),
+          c.copyWith(name: r.name, icon: r.icon, color: drift.Value(r.color)),
           base: base,
         );
   try {

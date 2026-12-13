@@ -124,7 +124,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     ]);
     const syncTile = Padding(padding: EdgeInsets.all(16), child: Text(
-      'Tryb lokalny: dane są przechowywane tylko w pamięci i znikają po zamknięciu aplikacji.'));
+      'Tryb lokalny: dane są zapisywane lokalnie na urządzeniu. Synchronizacja pojawi się w następnym etapie.'));
     return Scaffold(
       body: Column(
         children: [

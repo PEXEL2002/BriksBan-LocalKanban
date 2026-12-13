@@ -1,0 +1,172 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:briksban/data/database.dart';
+import 'package:briksban/data/task_repository.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  late AppDatabase db;
+  late TaskRepository repo;
+  setUp(() {
+    db = AppDatabase(NativeDatabase.memory());
+    repo = TaskRepository(db);
+  });
+  tearDown(() => db.close());
+
+  test('create ustawia isDirty, version 0 i updatedAt w UTC', () async {
+    final id = await repo.createTask(title: ' A ', dueDate: DateTime(2026, 12, 9, 15));
+    final t = (await repo.getTask(id))!;
+    expect(t.title, 'A');
+    expect(t.isDirty, isTrue);
+    expect(t.version, 0);
+    expect(t.updatedAt.isUtc || t.updatedAt.difference(DateTime.now()).abs().inMinutes < 1, isTrue);
+    expect(t.dueDate, DateTime(2026, 12, 9));
+  });
+
+  test('update, move, delete podbijają updatedAt i isDirty', () async {
+    final id = await repo.createTask(title: 'A');
+    Future<void> clean() => (db.update(db.tasks)
+          ..where((t) => t.id.equals(id)))
+        .write(const TasksCompanion(isDirty: Value(false)));
+    var prev = (await repo.getTask(id))!.updatedAt;
+    Future<Task> step(Future<void> Function() f) async {
+      await clean();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await f();
+      final t = (await repo.getTask(id))!;
+      expect(t.isDirty, isTrue);
+      expect(t.updatedAt.isAfter(prev), isTrue);
+      prev = t.updatedAt;
+      return t;
+    }
+
+    final t = await step(() async => repo.updateTask(
+        (await repo.getTask(id))!.copyWith(title: 'B', priority: TaskPriority.p1)));
+    expect(t.title, 'B');
+    expect((await step(() => repo.moveTask(id, TaskStatus.done))).status, TaskStatus.done);
+    expect((await step(() => repo.deleteTask(id))).isDeleted, isTrue);
+  });
+
+  test('watchTasks pomija usunięte i sortuje; pendingCount', () async {
+    final a = await repo.createTask(title: 'b', priority: TaskPriority.p4);
+    await repo.createTask(title: 'a', priority: TaskPriority.p1, dueDate: DateTime(2026, 1, 2));
+    await repo.createTask(title: 'z', priority: TaskPriority.p1);
+    final gone = await repo.createTask(title: 'x');
+    await repo.deleteTask(gone);
+    expect((await repo.watchTasks().first).map((t) => t.title), ['a', 'z', 'b']);
+    expect(await repo.watchPendingCount().first, 4); // usunięte też czeka na sync
+    await repo.deleteTask(a);
+    expect((await repo.watchTasks().first).length, 2);
+  });
+
+  test('localChanges emituje po zapisie', () async {
+    final f = expectLater(repo.localChanges, emits(null));
+    await repo.createTask(title: 'A');
+    await f;
+  });
+
+  test('świeża baza ma 3 czyste kategorie startowe', () async {
+    final cats = await repo.watchCategories().first;
+    expect(cats.map((c) => c.name), ['Dom', 'Praca', 'Zakupy']);
+    expect(cats.every((c) => !c.isDirty && c.version == 0), isTrue);
+    expect(cats.map((c) => c.id), containsAll([seedCategoryIds.dom, seedCategoryIds.praca, seedCategoryIds.zakupy]));
+    expect(await repo.watchPendingCount().first, 0);
+  });
+
+  test('CRUD kategorii; pendingCount i localChanges obejmują kategorie', () async {
+    final f = expectLater(repo.localChanges, emits(null));
+    final id = await repo.createCategory(name: ' sport ', icon: CategoryIcon.sport, color: '#FF4D8D');
+    await f;
+    expect(await repo.watchPendingCount().first, 1);
+    final c = (await repo.watchCategories().first).firstWhere((c) => c.id == id);
+    expect(c.name, 'sport');
+    expect(c.isDirty, isTrue);
+    await repo.updateCategory(c.copyWith(name: ' Ćwiczenia ', color: const Value(null)));
+    final u = (await repo.watchCategories().first).firstWhere((c) => c.id == id);
+    expect((u.name, u.color), ('Ćwiczenia', null));
+    await repo.deleteCategory(id);
+    expect((await repo.watchCategories().first).any((c) => c.id == id), isFalse);
+  });
+
+  test('deleteCategory czyści categoryId i brudzi zadania (także usunięte)', () async {
+    final cat = await repo.createCategory(name: 'X', icon: CategoryIcon.code);
+    final a = await repo.createTask(title: 'a', categoryId: cat);
+    final gone = await repo.createTask(title: 'gone', categoryId: cat);
+    await repo.deleteTask(gone);
+    final other = await repo.createTask(title: 'o', categoryId: seedCategoryIds.dom);
+    expect(await repo.countTasksInCategory(cat), 1);
+    await (db.update(db.tasks)).write(const TasksCompanion(isDirty: Value(false)));
+    await repo.deleteCategory(cat);
+    for (final id in [a, gone]) {
+      final t = (await repo.getTask(id))!;
+      expect((t.categoryId, t.isDirty), (null, true));
+    }
+    final o = (await repo.getTask(other))!;
+    expect((o.categoryId, o.isDirty), (seedCategoryIds.dom, false));
+  });
+
+  test('niezmiennik postępu', () async {
+    final done = await repo.createTask(title: 'd', status: TaskStatus.done, progress: 40);
+    expect((await repo.getTask(done))!.progress, 100);
+    expect((await repo.getTask(await repo.createTask(title: 'n', status: TaskStatus.done)))!.progress, isNull);
+    await expectLater(repo.setProgress(done, 50), throwsStateError);
+    await repo.setProgress(done, 100);
+    expect((await repo.getTask(done))!.status, TaskStatus.done);
+    await expectLater(repo.setProgress(done, 101), throwsA(isA<ValidationException>()));
+    await expectLater(repo.createTask(title: 'x', progress: -1), throwsA(isA<ValidationException>()));
+
+    final id = await repo.createTask(title: 'p', progress: 40);
+    await repo.setProgress(id, 100); // status bez zmian
+    expect((await repo.getTask(id))!.status, TaskStatus.plan);
+    await repo.setProgress(id, 40);
+    await repo.moveTask(id, TaskStatus.inProgress);
+    await repo.moveTask(id, TaskStatus.plan);
+    expect((await repo.getTask(id))!.progress, 40);
+    await repo.moveTask(id, TaskStatus.done);
+    expect((await repo.getTask(id))!.progress, 100);
+    await repo.moveTask(id, TaskStatus.inProgress, progress: 70);
+    expect((await repo.getTask(id))!.progress, 70);
+    await repo.updateTask((await repo.getTask(id))!.copyWith(status: TaskStatus.done));
+    expect((await repo.getTask(id))!.progress, 100);
+  });
+
+  test('updateTask zapisuje categoryId i progress', () async {
+    final id = await repo.createTask(title: 'a');
+    await repo.updateTask((await repo.getTask(id))!
+        .copyWith(categoryId: Value(seedCategoryIds.praca), progress: const Value(30)));
+    final t = (await repo.getTask(id))!;
+    expect((t.categoryId, t.progress), (seedCategoryIds.praca, 30));
+  });
+
+  test('K04: CHECK Drift odrzuca done z progress 50; setProgress na done <100 to StateError', () async {
+    final id = await repo.createTask(title: 'd', status: TaskStatus.done);
+    await expectLater(
+        db.customStatement('UPDATE tasks SET progress = 50 WHERE id = ?', [id]), throwsA(anything));
+    await expectLater(db.customStatement('UPDATE tasks SET progress = 101, status = ? WHERE id = ?', ['plan', id]),
+        throwsA(anything));
+    await expectLater(repo.setProgress(id, 50), throwsStateError);
+  });
+
+  test('S01: walidacja', () async {
+    Matcher bad() => throwsA(isA<ValidationException>());
+    await expectLater(repo.createTask(title: '   '), bad());
+    await expectLater(repo.createTask(title: 'x' * 201), bad());
+    final id = await repo.createTask(title: 'x' * 200);
+    await expectLater(repo.updateTask((await repo.getTask(id))!.copyWith(title: '')), bad());
+    await expectLater(repo.createCategory(name: '', icon: CategoryIcon.code), bad());
+    await expectLater(repo.createCategory(name: 'x' * 41, icon: CategoryIcon.code), bad());
+    await expectLater(repo.createCategory(name: 'k', icon: CategoryIcon.code, color: 'red'), bad());
+    await expectLater(repo.createCategory(name: 'k', icon: CategoryIcon.code, color: '#12345'), bad());
+    final c = (await repo.watchCategories().first).first;
+    await expectLater(repo.updateCategory(c.copyWith(color: const Value('#GGGGGG'))), bad());
+    expect(ValidationException('abc').toString(), 'abc');
+  });
+
+  test('dispose zamyka localChanges', () async {
+    final done = expectLater(repo.localChanges, emitsDone);
+    await repo.dispose();
+    await done;
+    await repo.createTask(title: 'po dispose'); // bez wyjątku
+  });
+
+}

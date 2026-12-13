@@ -4,6 +4,7 @@ import 'package:briksban/data/task_repository.dart';
 import 'package:briksban/ui/progress_flow.dart';
 import 'package:briksban/ui/theme.dart';
 import 'package:briksban/ui/widgets/category_filter.dart' show noCategory;
+import 'package:drift/drift.dart' show Value;
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 

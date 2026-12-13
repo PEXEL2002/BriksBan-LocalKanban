@@ -18,7 +18,7 @@ class SyncResult {
 class SyncService {
   SyncService();
   final _status = ValueNotifier(const SyncStatus(phase: SyncPhase.offline,
-    message: 'Dane tylko w pamięci. Synchronizacja nie jest jeszcze dostępna.'));
+    message: 'Dane zapisane na urządzeniu. Synchronizacja nie jest jeszcze dostępna.'));
   ValueListenable<SyncStatus> get status => _status;
   Future<SyncResult> syncNow() async => const SyncResult();
   Future<Duration> testConnection() => Future.error(
