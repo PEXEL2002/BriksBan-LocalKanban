@@ -138,6 +138,42 @@ void main() {
     expect((t.categoryId, t.progress), (seedCategoryIds.praca, 30));
   });
 
+  test('K01: zmiana w tle -> TaskConflict; usunięte -> current.isDeleted; base null nadpisuje', () async {
+    final id = await repo.createTask(title: 'a');
+    final base = (await repo.getTask(id))!;
+    await repo.updateTask(base.copyWith(title: 'w tle'));
+    await expectLater(repo.updateTask(base.copyWith(title: 'moje'), base: base),
+        throwsA(isA<TaskConflict>().having((e) => e.current!.title, 'title', 'w tle')));
+    expect((await repo.getTask(id))!.title, 'w tle');
+
+    // sama zmiana version/rewizji (np. potwierdzenie sync) nie jest konfliktem
+    final fresh = (await repo.getTask(id))!;
+    await (db.update(db.tasks)..where((t) => t.id.equals(id))).write(const TasksCompanion(version: Value(7)));
+    await repo.updateTask(fresh.copyWith(title: 'ok'), base: fresh);
+    expect((await repo.getTask(id))!.title, 'ok');
+
+    final b2 = (await repo.getTask(id))!;
+    await repo.deleteTask(id);
+    await expectLater(repo.updateTask(b2.copyWith(title: 'x'), base: b2),
+        throwsA(isA<TaskConflict>().having((e) => e.current!.isDeleted, 'isDeleted', true)));
+    await repo.updateTask(b2.copyWith(title: 'wskrzeszone'), base: null); // przywraca tombstone
+    final t = (await repo.getTask(id))!;
+    expect((t.title, t.isDeleted), ('wskrzeszone', false));
+  });
+
+  test('K01: kategorie', () async {
+    final id = await repo.createCategory(name: 'k', icon: CategoryIcon.code);
+    final base = (await repo.watchCategories().first).firstWhere((c) => c.id == id);
+    await repo.updateCategory(base.copyWith(name: 'w tle'));
+    await expectLater(repo.updateCategory(base.copyWith(name: 'moje'), base: base),
+        throwsA(isA<CategoryConflict>()));
+    await repo.updateCategory(base.copyWith(name: 'nadpis'), base: null);
+    final cur = (await repo.watchCategories().first).firstWhere((c) => c.id == id);
+    await repo.deleteCategory(id);
+    await expectLater(repo.updateCategory(cur.copyWith(name: 'x'), base: cur),
+        throwsA(isA<CategoryConflict>().having((e) => e.current!.isDeleted, 'isDeleted', true)));
+  });
+
   test('K04: CHECK Drift odrzuca done z progress 50; setProgress na done <100 to StateError', () async {
     final id = await repo.createTask(title: 'd', status: TaskStatus.done);
     await expectLater(

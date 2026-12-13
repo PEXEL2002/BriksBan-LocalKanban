@@ -162,6 +162,9 @@ class TaskRepository {
     );
     await _db.transaction(() async {
       final cur = await getTask(task.id);
+      if (base != null && (cur == null || cur.isDeleted || _content(cur) != _content(base))) {
+        throw TaskConflict(cur);
+      }
       if (cur != null) await _write(cur, c);
     });
     _emit();
@@ -291,6 +294,9 @@ class TaskRepository {
     Object content(Category x) => (x.name, x.icon, x.color);
     await _db.transaction(() async {
       final cur = await _category(c.id);
+      if (base != null && (cur == null || cur.isDeleted || content(cur) != content(base))) {
+        throw CategoryConflict(cur);
+      }
       if (cur != null) await _writeCategory(cur, upd);
     });
     _emit();
