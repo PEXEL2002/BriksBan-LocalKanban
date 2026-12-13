@@ -124,6 +124,13 @@ class SyncService {
       try {
         var (r, reset) = await _sync();
         // Po resecie rekordy oznaczone jako brakujące na serwerze wysyłamy od razu drugim przebiegiem.
+        if (reset) {
+          final (r2, _) = await _sync();
+          r = SyncResult(
+              pushed: r.pushed + r2.pushed,
+              pulled: r.pulled + r2.pulled,
+              conflicts: r.conflicts + r2.conflicts);
+        }
         result = r;
         _emit(SyncStatus(
             phase: SyncPhase.ok, lastSyncAt: DateTime.now(), lastConflicts: r.conflicts));
