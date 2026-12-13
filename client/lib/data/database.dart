@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart';
+﻿import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 part 'database.g.dart';
@@ -135,6 +135,27 @@ class AppDatabase extends _$AppDatabase {
           await _seed();
         },
         // shortcut: dla wersji < 2 baza jest kasowana i tworzona od nowa (dane testowe); prawdziwa migracja, gdy pojawią się dane do zachowania.
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            for (final e in allSchemaEntities.toList().reversed) {
+              await m.drop(e);
+            }
+            await m.createAll();
+            return _seed();
+          }
+          if (from == 2) await customStatement(legacyPriorityMigration);
+          if (from < 4) await customStatement(dropP5Migration);
+          if (from < 5) {
+            await m.addColumn(categories, categories.localRevision);
+            await m.addColumn(tasks, tasks.localRevision);
+            await m.addColumn(tasks, tasks.autoPurge);
+            // Wiersze łamiące nowe CHECK-i przerwałyby kopiowanie tabeli w alterTable, więc najpierw je naprawiamy.
+            await customStatement(
+                "UPDATE tasks SET progress = CASE WHEN status = 'done' OR progress > 100 THEN 100 "
+                "WHEN progress < 0 THEN 0 ELSE progress END WHERE progress IS NOT NULL");
+            await m.alterTable(TableMigration(tasks)); // dodaje CHECK-i
+          }
+        },
       );
 
   /// Wstawia kategorie startowe jako już zsynchronizowane ([seedCategoryIds]).

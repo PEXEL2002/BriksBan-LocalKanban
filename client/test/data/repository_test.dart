@@ -138,6 +138,18 @@ void main() {
     expect((t.categoryId, t.progress), (seedCategoryIds.praca, 30));
   });
 
+  test('migracja v2 -> v3 mapuje stare priorytety (E5.2)', () async {
+    final id = await repo.createTask(title: 'stary');
+    for (final (old, want) in [('high', TaskPriority.p1), ('medium', TaskPriority.p3), ('low', TaskPriority.p4)]) {
+      await db.customStatement('UPDATE tasks SET priority = ? WHERE id = ?', [old, id]);
+      await db.customStatement(legacyPriorityMigration);
+      expect((await repo.getTask(id))!.priority, want, reason: old);
+    }
+    await db.customStatement("UPDATE tasks SET priority = 'p5' WHERE id = ?", [id]);
+    await db.customStatement(dropP5Migration);
+    expect((await repo.getTask(id))!.priority, TaskPriority.p4); // E6.1
+  });
+
   test('K01: zmiana w tle -> TaskConflict; usunięte -> current.isDeleted; base null nadpisuje', () async {
     final id = await repo.createTask(title: 'a');
     final base = (await repo.getTask(id))!;
@@ -205,4 +217,20 @@ void main() {
     await repo.createTask(title: 'po dispose'); // bez wyjątku
   });
 
+  test('migracja v4 -> v5 dodaje kolumny i CHECK-i', () async {
+    final old = AppDatabase(NativeDatabase.memory(setup: (raw) {
+      raw.execute('CREATE TABLE categories (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL, color TEXT NULL, '
+          'updated_at TEXT NOT NULL, is_deleted INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 0, is_dirty INTEGER NOT NULL DEFAULT 1)');
+      raw.execute('CREATE TABLE tasks (id TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT \'\', '
+          'status TEXT NOT NULL, priority TEXT NOT NULL, due_date TEXT NULL, category_id TEXT NULL REFERENCES categories(id), progress INTEGER NULL, '
+          'updated_at TEXT NOT NULL, is_deleted INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 0, is_dirty INTEGER NOT NULL DEFAULT 1)');
+      raw.execute('CREATE TABLE key_values (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL)');
+      raw.execute("INSERT INTO tasks (id, title, status, priority, progress, updated_at) VALUES ('t', 'T', 'done', 'p1', 50, '2026-01-01T00:00:00.000Z')");
+      raw.execute('PRAGMA user_version = 4');
+    }));
+    addTearDown(old.close);
+    final t = await (old.select(old.tasks)).getSingle();
+    expect((t.progress, t.localRevision, t.autoPurge), (100, 0, false));
+    await expectLater(old.customStatement("UPDATE tasks SET progress = 50 WHERE id = 't'"), throwsA(anything));
+  });
 }
