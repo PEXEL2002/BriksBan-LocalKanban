@@ -1,0 +1,20 @@
+import 'package:material_ui/material_ui.dart';
+import '../data/task_repository.dart';
+import '../data/sync_service.dart';
+import 'theme.dart';
+import 'board_screen.dart';
+
+class BriksBanApp extends StatefulWidget {
+  const BriksBanApp({super.key, required this.repo, required this.sync});
+  final TaskRepository repo;
+  final SyncService sync;
+  @override
+  State<BriksBanApp> createState() => _BriksBanAppState();
+}
+class _BriksBanAppState extends State<BriksBanApp> {
+  int _index = 0;
+  @override
+  Widget build(BuildContext context) => MaterialApp(title: 'BriksBan',
+    debugShowCheckedModeBanner: false, theme: buildTheme(),
+    home: BoardScreen(repo: widget.repo, sync: widget.sync));
+}
