@@ -28,5 +28,9 @@ class BoardScreen extends StatelessWidget {
     appBar: AppBar(title: const Text('BriksBan')),
     floatingActionButton: FloatingActionButton(onPressed: () => openTask(context, repo, sync), child: const Icon(Icons.add)),
     body: StreamBuilder<List<Task>>(stream: repo.watchTasks(), initialData: const [],
-      builder: (context, snap) { final tasks = snap.data ?? const <Task>[]; return _list(context, tasks); }));
+      builder: (context, snap) { final tasks = snap.data ?? const <Task>[]; return DefaultTabController(length: 3, child: Column(children: [
+      const TabBar(tabs: [Tab(text: 'Plan'), Tab(text: 'In Progress'), Tab(text: 'Done')]),
+      Expanded(child: TabBarView(children: [for (final status in TaskStatus.values)
+        _list(context, tasks.where((t) => t.status == status).toList())])),
+    ])); }));
 }
