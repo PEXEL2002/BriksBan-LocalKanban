@@ -271,7 +271,12 @@ class SyncService {
   }
 
   /// Uruchamia sync od razu, co 30 s i 2 s po każdej lokalnej zmianie; kolejne wywołania są ignorowane.
-  void start() {}
+  void start() {
+    if (_started || _disposed) return;
+    _started = true;
+    syncNow();
+    _periodic = Timer.periodic(const Duration(seconds: 30), (_) => syncNow());
+  }
 
   /// Zatrzymuje timery i subskrypcję oraz zamyka [status] i klienta HTTP.
   void dispose() {
