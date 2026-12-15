@@ -23,19 +23,9 @@ Each device keeps a full copy of the data in a local SQLite database. A backgrou
 
 ## UI & Visual Showcase
 
-> Screenshots are placeholders. Drop the files into [`docs/images/`](./docs/images/) using the names below.
-
-![Board view](./docs/images/board-view.png)
-*Capture: the Board screen with the three columns, the stats strip and a few tasks of different priorities.*
-
-![List view](./docs/images/list-view.png)
-*Capture: the List screen with the category filter visible.*
-
-![Task details](./docs/images/task-detail.png)
-*Capture: the task detail screen with the progress slider and priority badge.*
-
-![Settings](./docs/images/settings.png)
-*Capture: the Settings screen.*
+| Board | List | Task details | Settings |
+|---|---|---|---|
+| ![Board screen](./docs/images/board-view.png) | ![List screen](./docs/images/list-view.png) | ![Task details screen](./docs/images/task-detail.png) | ![Settings screen](./docs/images/settings.png) |
 
 ## Architecture & Modules Overview
 
@@ -52,9 +42,9 @@ UI -> TaskRepository -> SQLite (Drift) <-> SyncService -> ApiClient <-> FastAPI 
 There are no user accounts and no TLS. Access control is the private network: the API binds only to the address in `API_BIND_IP` (default `127.0.0.1`).
 
 ![Architecture diagram](./docs/images/architecture.png)
-*Capture: a diagram of device (UI, repository, SQLite, SyncService) talking to the server (FastAPI, PostgreSQL) over Tailscale.*
+*The device (UI, repository, SQLite, SyncService) talks to the server (FastAPI, PostgreSQL) over Tailscale.*
 
-Further reading (written in Polish): [`DOKUMENTACJA_SERWISOWA.md`](./DOKUMENTACJA_SERWISOWA.md) (architecture, API contract, runbook, Proxmox deployment) and [`PLAN.md`](./PLAN.md) (contract and stage history).
+Further reading (written in Polish): [`DOKUMENTACJA_SERWISOWA.md`](./DOKUMENTACJA_SERWISOWA.md) (architecture, API contract, runbook, Proxmox deployment).
 
 ## Tech Stack
 
@@ -135,8 +125,7 @@ BriksBan/
 ├── docs/images/            README screenshots and diagrams
 ├── docker-compose.yml      PostgreSQL + API
 ├── .env.example            server configuration template
-├── DOKUMENTACJA_SERWISOWA.md
-└── PLAN.md
+└── DOKUMENTACJA_SERWISOWA.md
 ```
 
 ## License

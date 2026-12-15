@@ -7,7 +7,7 @@ Back to the [root README](../README.md).
 ## Preview
 
 ![Client UI](../docs/images/client-ui.png)
-*Capture: the Board screen of the running app.*
+*The Board screen of the running app.*
 
 ## Key Components
 

@@ -9,7 +9,7 @@ Back to the [root README](../README.md).
 ## Preview
 
 ![Swagger UI](../docs/images/server-swagger.png)
-*Capture: the OpenAPI page at `http://localhost:8000/docs`.*
+*The OpenAPI page at `http://localhost:8000/docs`.*
 
 ## Key Components
 
