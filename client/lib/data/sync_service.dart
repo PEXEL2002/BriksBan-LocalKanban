@@ -276,6 +276,10 @@ class SyncService {
     _started = true;
     syncNow();
     _periodic = Timer.periodic(const Duration(seconds: 30), (_) => syncNow());
+    _sub = _repo.localChanges.listen((_) {
+      _debounce?.cancel();
+      _debounce = Timer(const Duration(seconds: 2), syncNow);
+    });
   }
 
   /// Zatrzymuje timery i subskrypcję oraz zamyka [status] i klienta HTTP.
