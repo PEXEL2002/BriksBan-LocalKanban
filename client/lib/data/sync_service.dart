@@ -135,11 +135,14 @@ class SyncService {
         _emit(SyncStatus(
             phase: SyncPhase.ok, lastSyncAt: DateTime.now(), lastConflicts: r.conflicts));
       } catch (e) {
+        final offline = e is SocketException ||
+            e is TimeoutException ||
+            e is http.ClientException;
         _emit(SyncStatus(
-            phase: SyncPhase.error,
+            phase: offline ? SyncPhase.offline : SyncPhase.error,
             lastSyncAt: _status.value.lastSyncAt,
             lastConflicts: _status.value.lastConflicts,
-            message: e.toString()));
+            message: offline ? 'Brak połączenia z serwerem' : e.toString()));
       }
       // Purge dopiero po próbie sync (najpierw pull), także offline.
       if (!_disposed) await _repo.purgeOldDone();
