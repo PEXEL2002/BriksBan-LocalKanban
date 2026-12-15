@@ -142,7 +142,7 @@ class SyncService {
             message: e.toString()));
       }
       // Purge dopiero po próbie sync (najpierw pull), także offline.
-      // Retention policy is introduced after background synchronization.
+      if (!_disposed) await _repo.purgeOldDone();
       return result;
     } finally {
       _running = false;

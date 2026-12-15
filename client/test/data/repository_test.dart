@@ -138,6 +138,39 @@ void main() {
     expect((t.categoryId, t.progress), (seedCategoryIds.praca, 30));
   });
 
+  test('purgeOldDone: soft delete tylko Done starszych niż 72 h', () async {
+    final now = DateTime.utc(2026, 12, 10, 12);
+    Future<String> mk(TaskStatus st, Duration age) async {
+      final id = await repo.createTask(title: '$st $age', status: st);
+      await (db.update(db.tasks)..where((t) => t.id.equals(id)))
+          .write(TasksCompanion(updatedAt: Value(now.subtract(age)), isDirty: const Value(false)));
+      return id;
+    }
+
+    final oldDone = await mk(TaskStatus.done, const Duration(hours: 73));
+    final freshDone = await mk(TaskStatus.done, const Duration(hours: 71));
+    final oldPlan = await mk(TaskStatus.plan, const Duration(days: 10));
+    final oldProgress = await mk(TaskStatus.inProgress, const Duration(days: 10));
+
+    var emitted = 0;
+    final sub = repo.localChanges.listen((_) => emitted++);
+    expect(await repo.purgeOldDone(now: now), 1);
+    await Future<void>.delayed(Duration.zero);
+    expect(emitted, 1);
+
+    final purged = (await repo.getTask(oldDone))!;
+    expect((purged.isDeleted, purged.isDirty, purged.updatedAt), (true, true, now));
+    for (final id in [freshDone, oldPlan, oldProgress]) {
+      final t = (await repo.getTask(id))!;
+      expect((t.isDeleted, t.isDirty), (false, false), reason: t.title);
+    }
+
+    expect(await repo.purgeOldDone(now: now), 0); // drugi raz nic, bez emisji
+    await Future<void>.delayed(Duration.zero);
+    expect(emitted, 1);
+    await sub.cancel();
+  });
+
   test('migracja v2 -> v3 mapuje stare priorytety (E5.2)', () async {
     final id = await repo.createTask(title: 'stary');
     for (final (old, want) in [('high', TaskPriority.p1), ('medium', TaskPriority.p3), ('low', TaskPriority.p4)]) {
@@ -208,6 +241,18 @@ void main() {
     final c = (await repo.watchCategories().first).first;
     await expectLater(repo.updateCategory(c.copyWith(color: const Value('#GGGGGG'))), bad());
     expect(ValidationException('abc').toString(), 'abc');
+  });
+
+  test('K03: purge ustawia autoPurge, każda późniejsza edycja je zdejmuje', () async {
+    final now = DateTime.utc(2026, 12, 10, 12);
+    final id = await repo.createTask(title: 'd', status: TaskStatus.done);
+    await (db.update(db.tasks)..where((t) => t.id.equals(id)))
+        .write(TasksCompanion(updatedAt: Value(now.subtract(const Duration(hours: 80)))));
+    expect(await repo.purgeOldDone(now: now), 1);
+    expect((await repo.getTask(id))!.autoPurge, isTrue);
+    await repo.updateTask((await repo.getTask(id))!.copyWith(isDeleted: false));
+    final t = (await repo.getTask(id))!;
+    expect((t.autoPurge, t.isDeleted), (false, false));
   });
 
   test('dispose zamyka localChanges', () async {

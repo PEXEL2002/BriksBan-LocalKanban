@@ -223,6 +223,34 @@ class TaskRepository {
   /// Usuwa (soft delete, z flagą autoPurge) zadania Done nieruszane od ponad 72 h (liczone od updatedAt).
   ///
   /// [now] pozwala podać czas w testach. Zwraca liczbę usuniętych zadań. Woła tylko [SyncService], po próbie synchronizacji.
+  Future<int> purgeOldDone({DateTime? now}) async {
+    final at = now?.toUtc() ?? _now();
+    final cutoff = at.subtract(const Duration(hours: 72));
+    var n = 0;
+    await _db.transaction(() async {
+      // Filtr dat w Darcie: w SQLite są tekstem, więc porównanie w SQL zależałoby od formatu.
+      final old = (await (_db.select(_db.tasks)
+                ..where((t) => t.status.equalsValue(TaskStatus.done) & t.isDeleted.equals(false)))
+              .get())
+          .where((t) => t.updatedAt.isBefore(cutoff));
+      for (final t in old) {
+        n += await (_db.update(_db.tasks)
+              ..where((x) =>
+                  x.id.equals(t.id) &
+                  x.status.equalsValue(TaskStatus.done) &
+                  x.isDeleted.equals(false)))
+            .write(TasksCompanion(
+                isDeleted: const Value(true),
+                updatedAt: Value(at),
+                isDirty: const Value(true),
+                autoPurge: const Value(true),
+                localRevision: Value(t.localRevision + 1)));
+      }
+    });
+    if (n > 0) _emit(); // bez emisji przy 0, żeby nie zapętlić sync
+    return n;
+  }
+
   /// Obserwuje liczbę zadań i kategorii czekających na wysłanie (isDirty).
   Stream<int> watchPendingCount() => _db
       .customSelect(
